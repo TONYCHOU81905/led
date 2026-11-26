@@ -276,10 +276,18 @@ void setup() {
 
   // 本機備援模式初始化
   g_local_trigger.begin();
+#ifndef DIAG_DISABLE_WIFI
+  // ESP-NOW 必須在 WiFi 已初始化之後才能啟動。這裡原本沒有守衛，於是
+  // DIAG_DISABLE_WIFI 的診斷版一開機就會在 esp_now_init() 直接 panic
+  // （Cache disabled but cached memory region accessed），整個 env 無法使用。
+  // 下面那句「初始化失敗就降級」的保護也救不到，因為它是 panic 不是回傳 false。
   if (!g_local_sync.begin()) {
     // ESP-NOW 初始化失敗時降級成「只管自己」，不影響本機播放能力
     Serial.println("[app] ESP-NOW init failed — local mode will operate in standalone mode");
   }
+#else
+  Serial.println("[diag] ESP-NOW disabled (DIAG_DISABLE_WIFI) — 本機同步不可用");
+#endif
 
   last_frame_us = esp_timer_get_time();
 }

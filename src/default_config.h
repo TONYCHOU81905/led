@@ -4,6 +4,15 @@
 #include <string.h>
 #include "types.h"
 
+// 現場 Wi-Fi 預設值。用 build_flags 覆寫即可，不必改這個檔案：
+//   -DDEFAULT_WIFI_SSID='"MySSID"'  -DDEFAULT_WIFI_PASSWORD='"secret"'
+#ifndef DEFAULT_WIFI_SSID
+#define DEFAULT_WIFI_SSID "SHOW_SYNC_AP"
+#endif
+#ifndef DEFAULT_WIFI_PASSWORD
+#define DEFAULT_WIFI_PASSWORD "CHANGE_ME"
+#endif
+
 // Embedded demo device config — compiled timeline with start_ms/end_ms.
 // WiFi placeholders match spec §8.3; change before field use.
 inline void initDefaultConfig(DeviceConfig &cfg) {
@@ -37,8 +46,15 @@ inline void initDefaultConfig(DeviceConfig &cfg) {
   cfg.hardware.led_count = LED_COUNT_MAX > 120 ? 120 : LED_COUNT_MAX;
 #endif
 
-  snprintf(cfg.network.ssid, sizeof(cfg.network.ssid), "chou-2.4G");
-  snprintf(cfg.network.password, sizeof(cfg.network.password), "032151927");
+  // 內建預設 Wi-Fi。可用 -DDEFAULT_WIFI_SSID / -DDEFAULT_WIFI_PASSWORD 覆寫。
+  //
+  // 為什麼這個值很重要：LittleFS 上的 config 一旦遺失（韌體崩潰打斷寫入，
+  // 或是剛燒錄的新板子），韌體會退回這份內建預設。若這裡的 SSID 連不上，
+  // 板子就會不斷重試而進不了可用狀態 —— 而「從序列埠把 config 灌回去」
+  // 正好需要一個穩定的板子。於是形成死結：要灌 config 得先有能連的網路，
+  // 要有正確網路又得先灌 config。把預設設成現場實際用的網路即可避免。
+  snprintf(cfg.network.ssid, sizeof(cfg.network.ssid), DEFAULT_WIFI_SSID);
+  snprintf(cfg.network.password, sizeof(cfg.network.password), DEFAULT_WIFI_PASSWORD);
   cfg.network.timecode_port = 4210;
   cfg.network.status_port = 4211;
 
