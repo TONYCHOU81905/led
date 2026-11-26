@@ -154,6 +154,33 @@ interface InstanceHandle {
   browser: Browser
 }
 
+/**
+ * 兩份裝置清單在畫面上是否等價。用來避免每輪重建都 emit 一次，
+ * 否則 UI 會以 INTERFACE_RECHECK_MS 的頻率無謂重繪。
+ * 只比對畫面會用到的欄位，last_seen_ms 這種每輪都會變的不算。
+ */
+export function sameDeviceSet(
+  a: Map<string, MdnsDevice>,
+  b: Map<string, MdnsDevice>
+): boolean {
+  if (a.size !== b.size) return false
+  for (const [key, left] of a) {
+    const right = b.get(key)
+    if (!right) return false
+    if (
+      left.ip !== right.ip ||
+      left.host !== right.host ||
+      left.port !== right.port ||
+      left.role_id !== right.role_id ||
+      left.firmware !== right.firmware ||
+      left.via_interface !== right.via_interface
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 export class MdnsDiscovery {
   private instances: InstanceHandle[] = []
   private devices = new Map<string, MdnsDevice>()
@@ -244,6 +271,47 @@ export class MdnsDiscovery {
       if (existing.has(address)) continue
       this.createInstance(address)
     }
+
+    // 網卡增減之後一定要重建清單：被移除的網卡上發現的裝置必須跟著消失。
+    this.refreshFromBrowsers()
+  }
+
+  /**
+   * 用各網卡 browser 的即時服務清單重建 devices。
+   *
+   * 為什麼需要：原本 devices 只增不減 —— 只有收到 goodbye 封包才會刪
+   * （見 createInstance 的 'down' handler）。板子直接斷電、或電腦換到別的
+   * 網段時根本不會有 goodbye，於是舊紀錄永遠留在清單上。實際症狀是畫面
+   * 顯示「mDNS 掃到 1 台」、IP 卻是前一個網段的位址（例如電腦已經在
+   * 192.168.2.x，清單還停在 192.168.0.103），使用者以為掃到了卻完全控制
+   * 不動 —— 看到的是歷史快照而不是現況。
+   *
+   * browser.services 是 bonjour-service 自己維護的當前服務清單，先呼叫
+   * expire() 讓它丟掉 TTL 已過期的記錄，再整份重建，就不會有殘留。
+   */
+  private refreshFromBrowsers(): void {
+    const next = new Map<string, MdnsDevice>()
+    const now = Date.now()
+
+    for (const instance of this.instances) {
+      try {
+        instance.browser.expire()
+      } catch {
+        // 已經壞掉的 browser，過期不了就跳過，不要讓它擋住其他網卡
+      }
+      for (const service of instance.browser.services) {
+        const device = toMdnsDevice(service, instance.interfaceAddress, now)
+        if (!device) continue
+        next.set(deviceKey(device.device_id, device.chip_id, device.ip), device)
+      }
+    }
+
+    if (sameDeviceSet(this.devices, next)) {
+      this.devices = next
+      return
+    }
+    this.devices = next
+    this.emit()
   }
 
   private createInstance(interfaceAddress: string): void {

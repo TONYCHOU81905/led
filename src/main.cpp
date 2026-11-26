@@ -69,7 +69,7 @@ static const char *resetReasonName(esp_reset_reason_t reason) {
  * -DWIFI_POWER_SETTLE_MS=1000 加大（但降 TX 功率才是根本解法）。
  */
 #ifndef WIFI_POWER_SETTLE_MS
-#define WIFI_POWER_SETTLE_MS 300
+#define WIFI_POWER_SETTLE_MS 1000
 #endif
 
 #ifndef TIMECODE_HOLD_MS

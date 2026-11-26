@@ -29,7 +29,7 @@ const SUPPORTED_LED_GPIOS = new Set([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1
 // （src/types.h:10，由 platformio.ini 的 -DLED_COUNT_MAX 覆寫）。
 // 兩邊各自編譯、無法共用常數，改一邊就要同步改另一邊，否則 Studio 會擋掉
 // 韌體其實跑得動的設定，或放行韌體會拒絕的設定。
-export const FIRMWARE_LED_COUNT_MAX = 1024
+export const FIRMWARE_LED_COUNT_MAX = 1280
 
 // 韌體 LedOutputConfig outputs[] 陣列的大小上限，必須與 firmware 的
 // MAX_LED_OUTPUTS 一致（src/types.h:17）。同樣是兩邊各自編譯、無法共用常數，

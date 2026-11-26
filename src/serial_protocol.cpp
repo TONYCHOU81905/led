@@ -576,6 +576,10 @@ void SerialProtocol::respondStatusJson(const DeviceConfig &cfg, ClockSync &clock
   doc["config_crc32"] = cfg.config_crc32;
   doc["flash_config"] = ConfigStorage::exists();
   doc["led_count"] = cfg.hardware.led_count;
+  // 編譯期上限（CRGB _leds[LED_COUNT_MAX] 的大小，見 src/led_driver.h）。
+  // Studio 目前把它硬編成 FIRMWARE_LED_COUNT_MAX，兩邊得手動同步；回報出來
+  // 之後就能改成以實機為準，不會再出現「Studio 擋下板子其實跑得動的設定」。
+  doc["led_count_max"] = LED_COUNT_MAX;
   doc["data_gpio"] =
       cfg.hardware.data_gpio ? cfg.hardware.data_gpio : LED_DATA_GPIO;
   doc["led_type"] = ledChipsetName(cfg.hardware.led_type);

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   listIpv4InterfaceAddresses,
   mdnsSocketOptions,
-  toMdnsDevice
+  sameDeviceSet,
+  toMdnsDevice,
+  type MdnsDevice
 } from '../electron/services/mdnsDiscovery'
 
 // bonjour-service 的 Service 型別欄位很多，測試只需要我們讀的那幾個。
@@ -122,5 +124,45 @@ describe('mdnsSocketOptions', () => {
 
   it('reuseAddr 必須開，UDP 5353 已被系統的 mDNS 服務佔用', () => {
     expect(mdnsSocketOptions('192.168.90.69').reuseAddr).toBe(true)
+  })
+})
+
+describe('sameDeviceSet', () => {
+  const device = (over: Partial<MdnsDevice> = {}): MdnsDevice => ({
+    device_id: 'esp32s3_dancer_b_001',
+    chip_id: '890384',
+    host: 'esp32s3-dancer-b-001-890384.local',
+    ip: '192.168.0.103',
+    port: 4211,
+    role_id: 'dancer_b',
+    firmware: '1.0.0',
+    via_interface: '192.168.0.102',
+    last_seen_ms: 1000,
+    ...over
+  })
+
+  const asMap = (...list: MdnsDevice[]) =>
+    new Map(list.map((d) => [`${d.device_id}/${d.chip_id}/${d.ip}`, d]))
+
+  it('只有 last_seen_ms 不同時視為相同（否則每輪重建都會重繪畫面）', () => {
+    expect(
+      sameDeviceSet(asMap(device()), asMap(device({ last_seen_ms: 99999 })))
+    ).toBe(true)
+  })
+
+  it('IP 變了就是不同 —— 板子換網段後畫面必須跟著更新', () => {
+    expect(
+      sameDeviceSet(asMap(device()), asMap(device({ ip: '192.168.2.103' })))
+    ).toBe(false)
+  })
+
+  it('來源網卡變了就是不同 —— 這是電腦換網路時最先反映出來的欄位', () => {
+    expect(
+      sameDeviceSet(asMap(device()), asMap(device({ via_interface: '192.168.2.19' })))
+    ).toBe(false)
+  })
+
+  it('裝置消失時視為不同（舊清單不可以留著）', () => {
+    expect(sameDeviceSet(asMap(device()), asMap())).toBe(false)
   })
 })

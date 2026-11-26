@@ -1,5 +1,6 @@
 #include "wifi_manager.h"
 #include <Arduino.h>
+#include <esp_wifi.h>
 
 void WifiManager::beginConnect(const NetworkConfig &net) {
   // 發射功率必須在 WiFi.mode() 之前設定,並在 mode() 之後再次確認。
@@ -29,6 +30,8 @@ void WifiManager::beginConnect(const NetworkConfig &net) {
   // 第二次設定: mode() 後再次確認 (雙重保險)
   // 這確保即使驅動初始化遺漏快取值,仍會在連線前套用
   WiFi.setTxPower(target_power);
+  // ESP-IDF 單位是 0.25dBm；再設一次 max，避免 begin()/scan 期間被拉回預設高功率。
+  esp_wifi_set_max_tx_power(WIFI_TX_POWER_DBM * 4);
   
   Serial.printf("[wifi] TX power set to %.1f dBm (運行期持續限制,避免 USB 欠壓)\n",
                 static_cast<float>(WIFI_TX_POWER_DBM));

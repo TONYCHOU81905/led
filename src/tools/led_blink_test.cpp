@@ -75,6 +75,12 @@ void setup() {
 }
 
 void loop() {
+#ifdef TEST_SOLID_WHITE
+  // 恆亮白燈：給單通道接線／角位測試用（第四通道 = GPIO7 左腳）
+  fill_solid(leds, TEST_COUNT, CRGB(255, 255, 255));
+  FastLED.show();
+  delay(1000);
+#else
   fillAndShow("全紅", CRGB(255, 0, 0), 1200);
   fillAndShow("全綠", CRGB(0, 255, 0), 1200);
   fillAndShow("全藍", CRGB(0, 0, 255), 1200);
@@ -92,6 +98,7 @@ void loop() {
   FastLED.clear(true);
   Serial.println("[test] 全暗 1 秒，然後重複");
   delay(1000);
+#endif
 }
 
 /*

@@ -37,8 +37,8 @@ inline void initDefaultConfig(DeviceConfig &cfg) {
   cfg.hardware.led_count = LED_COUNT_MAX > 120 ? 120 : LED_COUNT_MAX;
 #endif
 
-  snprintf(cfg.network.ssid, sizeof(cfg.network.ssid), "SHOW_SYNC_AP");
-  snprintf(cfg.network.password, sizeof(cfg.network.password), "CHANGE_ME");
+  snprintf(cfg.network.ssid, sizeof(cfg.network.ssid), "chou-2.4G");
+  snprintf(cfg.network.password, sizeof(cfg.network.password), "032151927");
   cfg.network.timecode_port = 4210;
   cfg.network.status_port = 4211;
 
