@@ -46,6 +46,10 @@
 #ifndef STEP_BRIGHTNESS
 #define STEP_BRIGHTNESS 255
 #endif
+// 每條燈帶最前面恆亮的紅色錨點顆數（見 loop() 裡的說明）。
+#ifndef ANCHOR_LEDS
+#define ANCHOR_LEDS 3
+#endif
 #ifndef STEP_MAX_MILLIAMPS
 #define STEP_MAX_MILLIAMPS 2400
 #endif
@@ -73,8 +77,10 @@ void setup() {
   Serial.println("=== 逐格點燈計數韌體 ===");
   Serial.printf("[step] 六支腳同時推（GPIO 4/5/6/7/15/16），每 %d 秒往前推 %d 顆，最多量到 %d 顆\n",
                 STEP_PERIOD_MS / 1000, STEP_WIDTH, STEP_MAX_LEDS);
-  Serial.println("[step] 盯著燈帶：亮塊消失的「前一行」log，累計顆數就是這條燈帶的長度。");
-  Serial.println("[step] 整輪都沒看到亮塊 = 這支腳沒接燈帶，或燈條沒供電。");
+  Serial.println("[step] 盯著燈帶：白色亮塊消失的「前一行」log，累計顆數就是這條燈帶的長度。");
+  Serial.printf("[step] 每條燈帶最前面 %d 顆恆亮紅色（錨點）：\n", ANCHOR_LEDS);
+  Serial.println("[step]   看得到紅點 = 供電 / 資料 / 韌體三者都正常");
+  Serial.println("[step]   連紅點都沒有 = 問題在燈帶供電或接線，不必等整輪跑完");
 
   FastLED.addLeds<WS2812B, 4, GRB>(buf4, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
   FastLED.addLeds<WS2812B, 5, GRB>(buf5, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
@@ -98,6 +104,16 @@ void loop() {
 
     for (uint8_t b = 0; b < BUFFER_COUNT; ++b) {
       fill_solid(buffers[b], STEP_MAX_LEDS, CRGB::Black);
+      // 錨點：每條燈帶的最前面 3 顆恆亮紅色。
+      //
+      // 為什麼需要：白色亮塊爬到燈帶盡頭之後就看不到任何東西了，這時
+      // 「韌體還在跑但已經超出燈帶長度」和「韌體掛了／燈帶沒電」長得
+      // 一模一樣。恆亮的紅色錨點把這兩件事分開 ——
+      //   看得到紅點 = 供電、資料、韌體三者都正常
+      //   連紅點都沒有 = 問題在燈帶供電或接線，不必再等整輪跑完
+      for (uint16_t px = 0; px < ANCHOR_LEDS && px < STEP_MAX_LEDS; ++px) {
+        buffers[b][px] = CRGB(255, 0, 0);
+      }
       for (uint16_t px = start; px <= end; ++px) {
         buffers[b][px] = CRGB(255, 255, 255);
       }
