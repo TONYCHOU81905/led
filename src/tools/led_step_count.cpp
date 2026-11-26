@@ -61,7 +61,25 @@ static CRGB buf7[STEP_MAX_LEDS];
 static CRGB buf15[STEP_MAX_LEDS];
 static CRGB buf16[STEP_MAX_LEDS];
 
-static CRGB *const buffers[] = {buf4, buf5, buf6, buf7, buf15, buf16};
+/**
+ * STEP_ONLY_GPIO4：只推 GPIO 4 一支腳。
+ *
+ * 為什麼需要：FastLED 的功率估算會把「所有已註冊 buffer」的待機電流算進去，
+ * 跟實際接了幾條燈帶無關。六支 × 300 顆 = 1800 顆時，光是待機項就有
+ * 1800 × 5mW = 9,000mW，吃掉 2400mA（12,000mW）預算的四分之三 ——
+ * 於是即使實際只點亮 48 顆，亮度仍被壓到約 184/255。
+ *
+ * 只註冊 GPIO 4 時總量剩 300 顆，整幀估算約 2,784mW、遠低於預算，
+ * 亮度維持在滿格 255。同時點亮的也只有 8 顆（3 紅錨點 + 5 白亮塊），
+ * 約 0.4A，所以「最亮」在這個模式下依然安全。
+ */
+static CRGB *const buffers[] = {
+#ifdef STEP_ONLY_GPIO4
+    buf4
+#else
+    buf4, buf5, buf6, buf7, buf15, buf16
+#endif
+};
 static const uint8_t BUFFER_COUNT = sizeof(buffers) / sizeof(buffers[0]);
 
 void setup() {
@@ -75,19 +93,28 @@ void setup() {
 
   Serial.println();
   Serial.println("=== 逐格點燈計數韌體 ===");
+#ifdef STEP_ONLY_GPIO4
+  Serial.printf("[step] 單腳模式：只推 GPIO 4，每 %d 秒往前推 %d 顆，最多量到 %d 顆\n",
+                STEP_PERIOD_MS / 1000, STEP_WIDTH, STEP_MAX_LEDS);
+  Serial.printf("[step] 亮度 %d/255（滿格）—— 只註冊 1 條 %d 顆，整幀功率估算遠低於 %dmA 預算，不會被壓暗\n",
+                STEP_BRIGHTNESS, STEP_MAX_LEDS, STEP_MAX_MILLIAMPS);
+#else
   Serial.printf("[step] 六支腳同時推（GPIO 4/5/6/7/15/16），每 %d 秒往前推 %d 顆，最多量到 %d 顆\n",
                 STEP_PERIOD_MS / 1000, STEP_WIDTH, STEP_MAX_LEDS);
+#endif
   Serial.println("[step] 盯著燈帶：白色亮塊消失的「前一行」log，累計顆數就是這條燈帶的長度。");
   Serial.printf("[step] 每條燈帶最前面 %d 顆恆亮紅色（錨點）：\n", ANCHOR_LEDS);
   Serial.println("[step]   看得到紅點 = 供電 / 資料 / 韌體三者都正常");
   Serial.println("[step]   連紅點都沒有 = 問題在燈帶供電或接線，不必等整輪跑完");
 
   FastLED.addLeds<WS2812B, 4, GRB>(buf4, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
+#ifndef STEP_ONLY_GPIO4
   FastLED.addLeds<WS2812B, 5, GRB>(buf5, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
   FastLED.addLeds<WS2812B, 6, GRB>(buf6, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
   FastLED.addLeds<WS2812B, 7, GRB>(buf7, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
   FastLED.addLeds<WS2812B, 15, GRB>(buf15, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
   FastLED.addLeds<WS2812B, 16, GRB>(buf16, STEP_MAX_LEDS).setCorrection(TypicalLEDStrip);
+#endif
 
   FastLED.setMaxPowerInVoltsAndMilliamps(5, STEP_MAX_MILLIAMPS);
   FastLED.setBrightness(STEP_BRIGHTNESS);
