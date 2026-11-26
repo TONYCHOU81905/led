@@ -123,6 +123,54 @@ void setup() {
   FastLED.clear(true);
 }
 
+// 把刻度畫面填進一個 channel 的 buffer。
+static void fillMarks(CRGB *buf) {
+  for (uint16_t px = 0; px < RULER_COUNT; ++px) {
+    if (px % 100 == 0) {
+      buf[px] = CRGB(0, 0, 255);
+    } else if (px % 50 == 0) {
+      buf[px] = CRGB(255, 0, 0);
+    } else if (px % 10 == 0) {
+      buf[px] = CRGB(255, 255, 255);
+    }
+  }
+}
+
+#ifdef RULER_ALL_AT_ONCE
+/**
+ * 六支腳同時推同一個畫面，不輪播。
+ *
+ * 為什麼需要這個模式：輪播版一支腳只亮 9 秒、一輪 56 秒，使用者把一條燈帶
+ * 在腳位之間換插時，極容易整段錯過而誤判成「這支腳是壞的」。同時推就沒有
+ * 時序問題 —— 插到哪支腳都立刻看得到。
+ *
+ * 代價是分不出「現在亮的是哪支腳」，但換插測試本來就知道自己插在哪，
+ * 這個資訊不需要韌體提供。
+ *
+ * 電流：階段 1 只點 1/10 的燈；階段 2 六個 buffer 全亮會讓 FastLED 的
+ * 功率估算遠超實際（實體只有四條燈帶），於是它會把亮度壓低 —— 畫面會偏暗
+ * 但看得見，而且絕不會把電源拉垮。寧可暗也不要 brownout。
+ */
+void loop() {
+  Serial.println();
+  Serial.println(">>> 六支腳同時推（GPIO 4/5/6/7/15/16）");
+  Serial.println("    階段 1 刻度：藍=100 紅=50 白=10。數最後一個點在哪裡。");
+  clearAll();
+  for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) fillMarks(channels[i].buf);
+  FastLED.setBrightness(RULER_MARK_BRIGHTNESS);
+  FastLED.show();
+  delay(RULER_MARK_MS);
+
+  Serial.println("    階段 2 全亮（綠）：最後一顆的位置就是實體盡頭。");
+  clearAll();
+  for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) {
+    fill_solid(channels[i].buf, RULER_COUNT, CRGB(0, 255, 0));
+  }
+  FastLED.setBrightness(RULER_SOLID_BRIGHTNESS);
+  FastLED.show();
+  delay(RULER_SOLID_MS);
+}
+#else
 void loop() {
   for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) {
     const Channel &ch = channels[i];
@@ -133,15 +181,7 @@ void loop() {
     // 階段 1：刻度
     Serial.println("    階段 1 刻度：藍=100 紅=50 白=10。數最後一個點在哪裡。");
     clearAll();
-    for (uint16_t px = 0; px < RULER_COUNT; ++px) {
-      if (px % 100 == 0) {
-        ch.buf[px] = CRGB(0, 0, 255);
-      } else if (px % 50 == 0) {
-        ch.buf[px] = CRGB(255, 0, 0);
-      } else if (px % 10 == 0) {
-        ch.buf[px] = CRGB(255, 255, 255);
-      }
-    }
+    fillMarks(ch.buf);
     FastLED.setBrightness(RULER_MARK_BRIGHTNESS);
     FastLED.show();
     delay(RULER_MARK_MS);
@@ -163,3 +203,4 @@ void loop() {
   Serial.println("[ruler] 一輪結束，全暗 2 秒後重來");
   delay(2000);
 }
+#endif
