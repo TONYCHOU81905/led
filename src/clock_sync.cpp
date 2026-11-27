@@ -13,6 +13,9 @@ void ClockSync::reset() {
   _last_sequence = 0;
   _last_ctrl_log_ms = 0;
   _last_ctrl_log_music_ms = 0;
+  _seek_votes = 0;
+  _seek_vote_dir = 0;
+  _seek_vote_ms = 0;
 }
 
 void ClockSync::applyHardSeek(uint32_t music_time_ms, int64_t now_us) {
@@ -43,6 +46,8 @@ void ClockSync::onRunning(uint32_t music_time_ms, int64_t now_us) {
     // frozen (onPause cleared _playing and nothing else restored it).
     applyHardSeek(music_time_ms, now_us);
     _playing = true;
+    _seek_votes = 0;
+    _seek_vote_dir = 0;
     return;
   }
 
@@ -52,14 +57,45 @@ void ClockSync::onRunning(uint32_t music_time_ms, int64_t now_us) {
   const int32_t error_ms = static_cast<int32_t>(music_time_ms) - estimated_ms;
   _last_error_ms = error_ms;
 
-  if (abs(error_ms) > SYNC_SMOOTH_THRESHOLD_MS) {
-    char show[16];
-    formatShowTimeMmSs(music_time_ms, show, sizeof(show));
-    Serial.printf("[sync] hard seek error=%d ms show=%s\n", error_ms, show);
-    applyHardSeek(music_time_ms, now_us);
-  } else if (error_ms != 0) {
-    applySmoothCorrection(error_ms);
+  // 往回的門檻比往前嚴格：傳輸延遲恆為正，所以「封包時間落後本地推算」
+  // 多半是封包遲到，而不是本地時鐘真的跑太快。見 types.h 的推導與實測數據。
+  const int32_t threshold =
+      error_ms < 0 ? SYNC_BACKWARD_THRESHOLD_MS : SYNC_FORWARD_THRESHOLD_MS;
+
+  if (abs(error_ms) <= threshold) {
+    _seek_votes = 0;
+    _seek_vote_dir = 0;
+    if (error_ms != 0) applySmoothCorrection(error_ms);
+    return;
   }
+
+  // 超過門檻 —— 但先不要動時鐘。單一遲到封包和真正的時鐘偏移在這一刻
+  // 長得一模一樣，差別在於「會不會持續」：真實偏移下一包還會在，抖動不會。
+  const uint32_t now_ms = static_cast<uint32_t>(now_us / 1000);
+  const int8_t dir = error_ms < 0 ? -1 : 1;
+  const bool continues = _seek_votes > 0 && _seek_vote_dir == dir &&
+                         (now_ms - _seek_vote_ms) <= SYNC_VOTE_WINDOW_MS;
+
+  _seek_votes = continues ? static_cast<uint8_t>(_seek_votes + 1) : 1;
+  _seek_vote_dir = dir;
+  _seek_vote_ms = now_ms;
+
+  if (_seek_votes < SYNC_HARD_SEEK_VOTES) {
+    // 還沒確認：視為抖動，完全不碰時鐘。
+    //
+    // 這裡刻意連 applySmoothCorrection() 都不做 —— 對一個 -900ms 的抖動
+    // 套用 25% 等於直接灌入 -225ms 的偏移，比硬跳好不了多少。板子自己的
+    // 石英在整場演出只會漂移十幾 ms，放著不動遠比採信可疑封包安全。
+    return;
+  }
+
+  char show[16];
+  formatShowTimeMmSs(music_time_ms, show, sizeof(show));
+  Serial.printf("[sync] hard seek error=%d ms show=%s (votes=%u)\n", error_ms,
+                show, static_cast<unsigned>(_seek_votes));
+  applyHardSeek(music_time_ms, now_us);
+  _seek_votes = 0;
+  _seek_vote_dir = 0;
 }
 
 bool ClockSync::shouldLogControl(uint32_t music_time_ms, int64_t now_us) {
