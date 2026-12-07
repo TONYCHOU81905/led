@@ -42,4 +42,11 @@ private:
   uint32_t _last_sequence = 0;
   uint32_t _last_ctrl_log_ms = 0;
   uint32_t _last_ctrl_log_music_ms = 0;
+
+  /** 連續同向超標的票數，累積到 SYNC_HARD_SEEK_VOTES 才真的 hard seek。 */
+  uint8_t _seek_votes = 0;
+  /** 目前累積票的方向：-1 往回、+1 往前、0 無。 */
+  int8_t _seek_vote_dir = 0;
+  /** 上一票的本地時刻（ms），用來判斷票是否仍在 SYNC_VOTE_WINDOW_MS 內。 */
+  uint32_t _seek_vote_ms = 0;
 };

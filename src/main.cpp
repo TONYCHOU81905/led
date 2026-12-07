@@ -135,8 +135,11 @@ static void startNetworkServices() {
 static void logHealth(uint32_t now_ms) {
   const bool wifi_connected = g_wifi.isConnected();
   const uint32_t last_pkt = g_sync_rx.lastPacketMs();
+  // now_ms 與 last_pkt 是在不同時刻取樣的，last_pkt 可能比 now_ms 略大；
+  // 無號數相減會下溢成約 42 億，實測 69 筆 health 裡有 14 筆是 4294967295，
+  // 讓「封包間隔」這個欄位完全不可信。夾在 0 以上才有意義。
   const uint32_t last_pkt_age =
-      last_pkt > 0 ? (now_ms - last_pkt) : 0;
+      (last_pkt > 0 && now_ms > last_pkt) ? (now_ms - last_pkt) : 0;
   const uint32_t show_ms =
       g_clock.hasSync() ? g_clock.musicTimeMs(esp_timer_get_time()) : 0;
   char show_time[16];

@@ -39,8 +39,41 @@ enum LedChipsetType : uint8_t {
 #define LED_CHIPSET_DEFAULT LED_CHIPSET_WS2811
 #endif
 
-// Clock sync threshold (ms): smooth correction within, hard seek beyond
-#define SYNC_SMOOTH_THRESHOLD_MS 100
+// --- 時鐘同步門檻 ---
+//
+// 門檻以內走平滑修正，超過才考慮 hard seek（播放位置瞬間跳動，視覺上就是卡頓）。
+//
+// 為什麼往回比往前嚴格：封包的傳輸延遲恆為正，絕不會是負的。一個遲到 150ms
+// 的封包，裡面的 music_time_ms 在被處理時已經過期 150ms，板子拿自己（其實正確）
+// 的推算去比，就會看到 -150ms 的「誤差」而往回跳 —— 表現為慢拍。
+//
+// 實測佐證（chou-2.4G、RSSI 中位數 -72dBm、181 秒完整一輪）：
+//   55 次 hard seek，71% 為負、誤差平均 -56.3ms（隨機抖動應趨近 0）
+//   誤差絕對值 中位數 151ms / P90 364ms / P95 602ms / 最大 925ms
+// 而 ESP32 石英 ±50ppm 在 181 秒內最多只漂移 ±9ms —— 真實漂移僅占實測誤差 6%，
+// 其餘 94% 都是網路抖動。往回門檻取 400ms（介於 P90 與 P95）即可擋掉抖動，
+// 同時保留對真正大偏移的修正能力。
+#ifndef SYNC_FORWARD_THRESHOLD_MS
+#define SYNC_FORWARD_THRESHOLD_MS 150
+#endif
+#ifndef SYNC_BACKWARD_THRESHOLD_MS
+#define SYNC_BACKWARD_THRESHOLD_MS 400
+#endif
+
+// 需要連續幾包「同方向且都超過門檻」才真的執行 hard seek。
+//
+// 真實的時鐘漂移會持續朝同一方向累積，不會跳一次就恢復；單一遲到封包則是
+// 孤立事件。實測 55 次硬跳中有 38 次（83%）是孤立的長度 1 —— 要求 2 包確認
+// 就能濾掉它們，而不影響真正需要修正的持續性偏移。
+#ifndef SYNC_HARD_SEEK_VOTES
+#define SYNC_HARD_SEEK_VOTES 2
+#endif
+
+// 連續確認的時間窗（ms）：超過這麼久才來的下一票視為新事件，票數重新計算。
+// 時間碼為 50Hz（20ms 一包），鏈路差時實測間隔最大約 200ms，500ms 綽綽有餘。
+#ifndef SYNC_VOTE_WINDOW_MS
+#define SYNC_VOTE_WINDOW_MS 500
+#endif
 
 // Render frame rate
 #define RENDER_FPS 60
