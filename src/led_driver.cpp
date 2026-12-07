@@ -167,6 +167,18 @@ void LedDriver::fillSolid(const RgbColor &c) {
   fill_solid(_leds, _led_count, CRGB(c.r, c.g, c.b));
 }
 
+void LedDriver::fillAllOutputs(const RgbColor &c) {
+  clear();
+  const CRGB value(c.r, c.g, c.b);
+  for (uint8_t i = 0; i < _output_count; ++i) {
+    const LedOutputConfig &out = _outputs[i];
+    const uint16_t end = out.offset + out.led_count;
+    for (uint16_t px = out.offset; px < end && px < _led_count; ++px) {
+      _leds[px] = value;
+    }
+  }
+}
+
 void LedDriver::setPixel(uint16_t index, const RgbColor &c) {
   if (index < _led_count) _leds[index] = CRGB(c.r, c.g, c.b);
 }

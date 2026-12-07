@@ -23,6 +23,10 @@ public:
   void setMaxBrightness(float fraction);
   void clear();
   void fillSolid(const RgbColor &c);
+  // 逐一塗滿每個 output 所涵蓋的燈位（不在任何 output 範圍內的燈位保持熄滅）。
+  // 接線檢查用：和 fillSolid 的差別是「只亮真的有被指派到某個部位的燈」，
+  // 所以畫面上亮起來的範圍就等於 config 宣告的 output 配置，一眼可以對照。
+  void fillAllOutputs(const RgbColor &c);
   void setPixel(uint16_t index, const RgbColor &c);
   void show();
   void showStatusColor(const RgbColor &c, uint32_t now_ms, bool pulse = false);

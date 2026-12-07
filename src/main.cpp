@@ -12,6 +12,7 @@
 #include "local_trigger.h"
 #include "local_sync_peer.h"
 #include "mdns_advertiser.h"
+#include "wiring_check.h"
 
 static DeviceConfig g_config;
 static ConfigLoader g_config_loader;
@@ -27,6 +28,11 @@ static AppSyncState g_state = STATE_BOOT;
 static LocalTrigger g_local_trigger;
 static LocalSyncPeer g_local_sync;
 static bool g_local_mode = false;
+
+// 接線檢查按鈕（見 wiring_check.h）。沿用 LocalTrigger 的 debounce，
+// 只是接在不同腳位、用途完全不同：它不接管時鐘，只覆蓋畫面。
+static LocalTrigger g_wiring_check_btn;
+static bool g_wiring_check_on = false;
 
 static int64_t last_frame_us = 0;
 static bool g_timecode_blackout = false;
@@ -128,7 +134,7 @@ static void logHealth(uint32_t now_ms) {
   Serial.printf(
       "[health] state=%s show=%s wifi=%s ip=%s rssi=%d sync=%s playing=%s seq=%u "
       "udp_rx=%u udp_drop=%u udp_dup=%u last_pkt_age_ms=%u local_mode=%s "
-      "leds=%u reset=%s heap=%u\n",
+      "wiring_check=%s leds=%u reset=%s heap=%u\n",
       stateName(g_state), show_time, wifi_connected ? "connected" : "disconnected",
       wifi_connected ? WiFi.localIP().toString().c_str() : "-",
       wifi_connected ? WiFi.RSSI() : 0, g_clock.hasSync() ? "yes" : "no",
@@ -136,6 +142,9 @@ static void logHealth(uint32_t now_ms) {
       g_sync_rx.packetsReceived(), g_sync_rx.packetsDropped(),
       g_sync_rx.packetsDuplicated(), last_pkt_age,
       g_local_mode ? "on" : "off",
+      // wiring_check=on 時燈光是「全部位單色」而不是 timeline 畫面，
+      // 不印出來的話，現場有人壓著按鈕，看 log 的人會以為 timeline 壞了。
+      g_wiring_check_on ? "on" : "off",
       // leds / reset / heap 是查「調高 LED 數量之後開始重開機」時最需要的三個數字：
       // leds 確認板子實際跑的是哪份 config、reset 說出上次為什麼重開
       // （brownout vs panic vs watchdog，處理方向完全不同）、
@@ -276,6 +285,23 @@ void setup() {
 
   // 本機備援模式初始化
   g_local_trigger.begin();
+
+  // 接線檢查按鈕：GPIO ── 按鈕 ── GND，INPUT_PULLUP（begin 內設定）。
+  g_wiring_check_btn.begin(WIRING_CHECK_GPIO);
+  Serial.printf("[check] 接線檢查按鈕 GPIO=%d（按住＝全部位點亮，綠=已連 Wi-Fi／紅=未連）\n",
+                static_cast<int>(WIRING_CHECK_GPIO));
+
+  // Studio 的「LED 串聯」頁允許把 GPIO 4-18 與 21 指派給任何一條燈帶，
+  // 其中就包含按鈕預設的 9。撞到時 FastLED 的 RMT 會持續驅動這支腳，
+  // 而按鈕又把它拉到 GND —— 表現是「那條燈亂閃而且按鈕時靈時不靈」，
+  // 現場幾乎不可能靠肉眼查出來。開機就講清楚，比事後除錯便宜太多。
+  for (uint8_t i = 0; i < g_config.hardware.output_count; ++i) {
+    if (g_config.hardware.outputs[i].data_gpio == WIRING_CHECK_GPIO) {
+      Serial.printf("[check] ⚠ GPIO %d 同時被 LED output '%s' 使用！按鈕與燈條訊號會互相干擾。\n",
+                    static_cast<int>(WIRING_CHECK_GPIO), g_config.hardware.outputs[i].id);
+      Serial.println("    請在 Studio 把該 output 改到別的 GPIO，或用 -DWIRING_CHECK_GPIO=N 換按鈕腳位。");
+    }
+  }
 #ifndef DIAG_DISABLE_WIFI
   // ESP-NOW 必須在 WiFi 已初始化之後才能啟動。這裡原本沒有守衛，於是
   // DIAG_DISABLE_WIFI 的診斷版一開機就會在 esp_now_init() 直接 panic
@@ -316,6 +342,19 @@ void loop() {
   const uint32_t now_ms = static_cast<uint32_t>(now_us / 1000);
 
   const bool wifi_connected = g_wifi.isConnected();
+
+  // 接線檢查按鈕：只讀狀態，不影響時鐘／UDP／ESP-NOW。
+  // 放在最前面讀是為了讓 render 階段拿到的是這個 frame 的最新狀態。
+  const TriggerEdge check_edge = g_wiring_check_btn.poll(now_ms);
+  g_wiring_check_on = g_wiring_check_btn.isOn();
+  if (check_edge == TriggerEdge::TurnedOn) {
+    Serial.printf("[check] 接線檢查開啟（GPIO %d 導通）：wifi=%s → 全部位顯示%s\n",
+                  static_cast<int>(WIRING_CHECK_GPIO),
+                  wifi_connected ? "connected" : "disconnected",
+                  wifi_connected ? "綠色" : "紅色");
+  } else if (check_edge == TriggerEdge::TurnedOff) {
+    Serial.println("[check] 接線檢查關閉，畫面交還給 Wi-Fi timecode");
+  }
 
   // 本機備援模式：實體開關和 ESP-NOW 通訊
   g_local_trigger.poll(now_ms);
@@ -431,19 +470,26 @@ void loop() {
   if (!g_boot_failed && now_us - last_frame_us >= FRAME_INTERVAL_US) {
     last_frame_us = now_us;
 
-    // PAUSED 也要依當前時間 render：Studio 端拖動時間軸會送 SEEK，clock 的
-    // music time 跟著更新，燈光就能即時預覽該時間點的畫面。
-    // 原本 PAUSED 是 hold last frame（不刷新），拖時間軸時燈完全不動，
-    // 停在暫停瞬間的殘影，看起來像壞掉。
-    const bool render_timeline =
-        (g_state == STATE_PLAYING && g_clock.isPlaying() && !g_timecode_blackout) ||
-        g_state == STATE_PAUSED;
-
-    if (render_timeline) {
-      const uint32_t t = g_clock.musicTimeMs(now_us);
-      g_timeline.render(t, g_leds);
+    // 接線檢查按鈕優先於一切畫面 —— 包含 timeline、狀態指示燈與本機備援模式。
+    // 這是刻意的：按下去的人要的是「現在這一刻，每條燈帶和 Wi-Fi 到底好不好」，
+    // 任何其他畫面都只會干擾判讀。時鐘與 UDP 不受影響，所以放開就無縫接回。
+    if (g_wiring_check_on) {
+      renderWiringCheck(g_leds, wifi_connected);
     } else {
-      renderStateIndicator(now_ms);
+      // PAUSED 也要依當前時間 render：Studio 端拖動時間軸會送 SEEK，clock 的
+      // music time 跟著更新，燈光就能即時預覽該時間點的畫面。
+      // 原本 PAUSED 是 hold last frame（不刷新），拖時間軸時燈完全不動，
+      // 停在暫停瞬間的殘影，看起來像壞掉。
+      const bool render_timeline =
+          (g_state == STATE_PLAYING && g_clock.isPlaying() && !g_timecode_blackout) ||
+          g_state == STATE_PAUSED;
+
+      if (render_timeline) {
+        const uint32_t t = g_clock.musicTimeMs(now_us);
+        g_timeline.render(t, g_leds);
+      } else {
+        renderStateIndicator(now_ms);
+      }
     }
   }
 
